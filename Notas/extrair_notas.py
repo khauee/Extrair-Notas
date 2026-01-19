@@ -5,7 +5,7 @@ import os
 import pytesseract
 import unicodedata
 
-# 🔧 Ajuste se necessário
+# 🔧 Ajuste do Tesseract (se necessário)
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 PASTA_PDFS = r"C:\Users\pmmar\OneDrive\Área de Trabalho\Notas-Script\Extrair-Notas\Notas\Pdfs"
@@ -21,7 +21,9 @@ SECRETARIAS = [
     "INFRAESTRUTURA",
     "ESPORTE",
     "DESENVOLVIMENTO ECONOMICO",
-    "ASSISTENCIA SOCIAL"
+    "ASSISTENCIA SOCIAL",
+    "ADMINISTRACAO",
+    "FINANCAS"
 ]
 
 # ---------------- FUNÇÕES ---------------- #
@@ -41,7 +43,7 @@ def extrair_texto_pdf(caminho):
             if conteudo:
                 texto += conteudo + "\n"
 
-    # Se não encontrou texto, usa OCR
+    # OCR se o PDF for imagem
     if texto.strip() == "":
         with pdfplumber.open(caminho) as pdf:
             for pagina in pdf.pages:
@@ -51,47 +53,120 @@ def extrair_texto_pdf(caminho):
     return texto
 
 
-def maior_valor_monetario(texto):
-    valores = re.findall(r"\b\d{1,3}(?:\.\d{3})*,\d{2}\b", texto)
+def extrair_prestador(texto):
+    texto_norm = normalizar(texto)
+    linhas = texto.splitlines()
 
-    if not valores:
-        return ""
+    # 🥇 DANFSe Nacional — Nome / Nome Empresarial na linha seguinte
+    for i, linha in enumerate(linhas):
+        if "NOME / NOME EMPRESARIAL" in normalizar(linha):
+            if i + 1 < len(linhas):
+                nome = linhas[i + 1].strip()
+                nome = re.sub(r"^\d{2,14}\s*", "", nome)  # remove CPF/CNPJ no início
+                if len(nome) > 5:
+                    return nome.title()
 
-    numeros = []
-    for v in valores:
-        numero = float(v.replace(".", "").replace(",", "."))
-        numeros.append(numero)
-
-    maior = max(numeros)
-    return f"{maior:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def extrair_razao_social(texto):
-    # Caso padrão: Nome/NomeEmpresarial na linha de cima
+    # 🥈 PRESTADOR DO SERVIÇO + Nome:
     match = re.search(
-        r"Nome\/NomeEmpresarial\s*\n\s*([A-Z0-9\s\.\-&]+)",
-        texto
+        r"PRESTADOR DO SERVICO.*?NOME\s*:\s*(.+)",
+        texto_norm,
+        re.DOTALL
     )
     if match:
-        return match.group(1).strip()
+        nome = match.group(1).split("\n")[0]
+        nome = re.split(
+            r"(ENDERECO|CPF|CNPJ|INSCRICAO|EMAIL|BAIRRO|CIDADE)",
+            nome
+        )[0]
+        return nome.strip().title()
 
-    # Fallback: primeira linha em MAIÚSCULO
-    for linha in texto.splitlines()[:15]:
-        if linha.isupper() and len(linha.strip()) > 10:
-            return linha.strip()
+    # 🥉 RAZÃO SOCIAL
+    match = re.search(r"RAZAO SOCIAL\s*:\s*(.+)", texto_norm)
+    if match:
+        return match.group(1).split("\n")[0].title()
 
-    return ""
+    # 🟡 FALLBACK — linha em maiúsculo longa que não seja prefeitura
+    for linha in linhas[:40]:
+        linha_limpa = linha.strip()
+        if (
+            linha_limpa.isupper()
+            and len(linha_limpa) > 15
+            and "PREFEITURA" not in linha_limpa
+            and "MUNICIPIO" not in linha_limpa
+            and "SECRETARIA" not in linha_limpa
+        ):
+            return linha_limpa.title()
+
+    return "REVISAR"
 
 
 def extrair_secretaria(texto):
     texto_norm = normalizar(texto)
 
+    # 🥇 SECRETARIA DE ...
+    match = re.search(
+        r"SECRETARIA\s+(MUNICIPAL\s+)?DE\s+([A-Z ]+)",
+        texto_norm
+    )
+    if match:
+        return match.group(2).strip().title()
+
+    # 🥈 FUNDO MUNICIPAL DE ...
+    match = re.search(
+        r"FUNDO\s+MUNICIPAL\s+DE\s+([A-Z ]+)",
+        texto_norm
+    )
+    if match:
+        return match.group(1).strip().title()
+
+    # 🥉 PRESTOU SERVIÇOS PARA ...
+    match = re.search(
+        r"PRESTOU\s+SERVICOS\s+PARA\s+([A-Z ]+)",
+        texto_norm
+    )
+    if match:
+        return match.group(1).strip().title()
+
+    # 🟡 Palavra solta (fallback)
     for sec in SECRETARIAS:
         if sec in texto_norm:
             return sec.title()
 
     return "REVISAR"
 
+
+def extrair_descricao(texto):
+    texto_norm = normalizar(texto)
+
+    # Prioridade: DESCRIÇÃO DO SERVIÇO
+    match = re.search(
+        r"DESCRICAO DO SERVICO(.+?)(OUTRAS INFORMACOES|VALORES|IMPOSTOS|TOTAL)",
+        texto_norm,
+        re.DOTALL
+    )
+
+    if match:
+        descricao = re.sub(r"\s+", " ", match.group(1))
+        return descricao.capitalize()
+
+    # Fallback: código do serviço (ex: 4.01-MEDICINA)
+    for linha in texto.splitlines():
+        if re.match(r"\d+\.\d+\s*-\s*[A-ZÁÉÍÓÚÃÕÇ ]+", linha, re.IGNORECASE):
+            return linha.strip()
+
+    return "REVISAR"
+
+
+def extrair_valor(texto):
+    valores = re.findall(r"\b\d{1,3}(?:\.\d{3})*,\d{2}\b", texto)
+
+    if not valores:
+        return "REVISAR"
+
+    numeros = [float(v.replace(".", "").replace(",", ".")) for v in valores]
+    maior = max(numeros)
+
+    return f"{maior:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 # ---------------- PROCESSAMENTO ---------------- #
 
@@ -101,15 +176,11 @@ for arquivo in os.listdir(PASTA_PDFS):
 
         texto = extrair_texto_pdf(caminho)
 
-        razao = extrair_razao_social(texto)
-        valor = maior_valor_monetario(texto)
-        secretaria = extrair_secretaria(texto)
-
         dados.append({
-            "Arquivo": arquivo,
-            "Razão social": razao if razao else "REVISAR",
-            "Secretaria": secretaria,
-            "VALOR TOTAL DA NFS-e R$:": valor if valor else "REVISAR",
+            "Prestador": extrair_prestador(texto),
+            "Secretaria": extrair_secretaria(texto),
+            "Descricao": extrair_descricao(texto),
+            "Valor": extrair_valor(texto)
         })
 
 # ---------------- PLANILHA ---------------- #
@@ -117,4 +188,4 @@ for arquivo in os.listdir(PASTA_PDFS):
 df = pd.DataFrame(dados)
 df.to_excel("notas_fiscais.xlsx", index=False)
 
-print("Planilha gerada com sucesso!")
+print("✅ Planilha gerada com sucesso!")
