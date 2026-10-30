@@ -5,7 +5,7 @@ import os
 import pytesseract
 import unicodedata
 
-# 🔧 Ajuste do Tesseract (se necessário)
+# Tesseract 
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 
 PASTA_PDFS = r"C:\Users\pmmar\OneDrive\Área de Trabalho\Notas-Script\Extrair-Notas\Notas\Pdfs"
@@ -43,7 +43,7 @@ def extrair_texto_pdf(caminho):
             if conteudo:
                 texto += conteudo + "\n"
 
-    # OCR se o PDF for imagem
+    # OCR para PDF em imagem
     if texto.strip() == "":
         with pdfplumber.open(caminho) as pdf:
             for pagina in pdf.pages:
@@ -57,7 +57,7 @@ def extrair_prestador(texto):
     texto_norm = normalizar(texto)
     linhas = texto.splitlines()
 
-    # 🥇 DANFSe Nacional — Nome / Nome Empresarial na linha seguinte
+    # DANFSe Nacional — Nome / Nome Empresarial na linha seguinte
     for i, linha in enumerate(linhas):
         if "NOME / NOME EMPRESARIAL" in normalizar(linha):
             if i + 1 < len(linhas):
@@ -66,7 +66,7 @@ def extrair_prestador(texto):
                 if len(nome) > 5:
                     return nome.title()
 
-    # 🥈 PRESTADOR DO SERVIÇO + Nome:
+    # PRESTADOR DO SERVIÇO + Nome
     match = re.search(
         r"PRESTADOR DO SERVICO.*?NOME\s*:\s*(.+)",
         texto_norm,
@@ -80,12 +80,12 @@ def extrair_prestador(texto):
         )[0]
         return nome.strip().title()
 
-    # 🥉 RAZÃO SOCIAL
+    # RAZÃO SOCIAL
     match = re.search(r"RAZAO SOCIAL\s*:\s*(.+)", texto_norm)
     if match:
         return match.group(1).split("\n")[0].title()
 
-    # 🟡 FALLBACK — linha em maiúsculo longa que não seja prefeitura
+    # Linha em maiúsculo longa que não seja prefeitura
     for linha in linhas[:40]:
         linha_limpa = linha.strip()
         if (
@@ -103,7 +103,7 @@ def extrair_prestador(texto):
 def extrair_secretaria(texto):
     texto_norm = normalizar(texto)
 
-    # 🥇 SECRETARIA DE ...
+    # SECRETARIAS
     match = re.search(
         r"SECRETARIA\s+(MUNICIPAL\s+)?DE\s+([A-Z ]+)",
         texto_norm
@@ -111,7 +111,7 @@ def extrair_secretaria(texto):
     if match:
         return match.group(2).strip().title()
 
-    # 🥈 FUNDO MUNICIPAL DE ...
+    # FUNDOs MUNICIPAis 
     match = re.search(
         r"FUNDO\s+MUNICIPAL\s+DE\s+([A-Z ]+)",
         texto_norm
@@ -119,7 +119,7 @@ def extrair_secretaria(texto):
     if match:
         return match.group(1).strip().title()
 
-    # 🥉 PRESTOU SERVIÇOS PARA ...
+    # PRESTAÇÃO DE SERVIÇOS
     match = re.search(
         r"PRESTOU\s+SERVICOS\s+PARA\s+([A-Z ]+)",
         texto_norm
@@ -127,7 +127,7 @@ def extrair_secretaria(texto):
     if match:
         return match.group(1).strip().title()
 
-    # 🟡 Palavra solta (fallback)
+    # Palavra solta 
     for sec in SECRETARIAS:
         if sec in texto_norm:
             return sec.title()
