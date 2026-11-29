@@ -1,0 +1,19 @@
+# Segredos - NUNCA commitar
+.env
+*.json
+!exemplos/*.json
+credenciais/
+
+# Dados reais (notas de terceiros: CNPJ, nomes, valores)
+/pdfs/
+/planilhas/
+*.xlsx
+!exemplos/*.xlsx
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
